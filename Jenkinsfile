@@ -1,21 +1,58 @@
+
 pipeline {
-    agent any
+    agent none
+
+    options {
+        timestamps()
+    }
 
     stages {
-        stage('Pull Git Content') {
+        stage('Deploy to Test') {
             steps {
-                dir('GitContent') {
-                    git branch: 'develop',
-                        url: 'https://github.com/sowmeyam/Git-Assignment.git'
+                script {
+                    node('test') {
+
+                        deleteDir()
+
+                        checkout scm
+
+                        env.TESTED_COMMIT = sh(
+                            script: 'git rev-parse HEAD',
+                            returnStdout: true
+                        ).trim()
+
+                        sh '''
+                            mkdir -p /home/ansible/test-deploy
+
+                            rsync -av --delete \
+                            --exclude='.git' \
+                            ./ /home/ansible/test-deploy/
+
+                            echo "Files copied to TEST server"
+                            ls -la /home/ansible/test-deploy
+                        '''
+                    }
                 }
             }
         }
+    }
 
-        stage('Verify Downloaded Files') {
-            steps {
-                echo 'Git content downloaded successfully'
-                sh 'ls -la GitContent'
-            }
+    post {
+        success {
+            echo 'TEST deployment successful. Starting PROD job.'
+
+            build job: 'prod',
+                wait: false,
+                parameters: [
+                    string(
+                        name: 'GIT_COMMIT',
+                        value: env.TESTED_COMMIT
+                    )
+                ]
+        }
+
+        failure {
+            echo 'TEST failed. PROD deployment will not start.'
         }
     }
 }
